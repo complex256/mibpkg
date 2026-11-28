@@ -5,6 +5,7 @@ use crate::ctx::Ctx;
 use crate::fsutil::{atomic_write, set_mode};
 use crate::install::SELF;
 use crate::media;
+use crate::mibsdk::SafeMode;
 use crate::paths::{Layout, HOME};
 use crate::state::State;
 use crate::unit::UnitInfo;
@@ -36,6 +37,8 @@ pub struct Model<'a> {
     pub has_update_result: bool,
     /// The kept earlier mibpkg version: a self-update that broke the web UI is undone from here.
     pub rollback_to: Option<String>,
+    /// The SDK's safe mode: GEM is the way out of it from the car.
+    pub sdk_safe_mode: SafeMode,
 }
 
 
@@ -131,6 +134,14 @@ pub fn screens(m: &Model) -> Vec<Screen> {
         // A forgotten PIN: being in GEM (in the car) is the authorization.
         items.push(button("Remove PIN", &["web-clear-pin"]));
     }
+    match m.sdk_safe_mode {
+        SafeMode::On => {
+            items.push(text("mibsdk: SAFE MODE - no plugin loads"));
+            items.push(button("Leave SDK safe mode", &["sdk-safe-mode-off"]));
+        }
+        SafeMode::Cleared => items.push(text("mibsdk: safe mode cleared - plugins load after the next reboot (or HMI restart)")),
+        SafeMode::Off => {}
+    }
     items.push(button("Update mibpkg (SD card or online)", &["self-update"]));
     if let Some(p) = &m.rollback_to {
         items.push(button(format!("Roll back mibpkg to {p}"), &["rollback", SELF]));
@@ -181,6 +192,7 @@ pub fn regenerate(ctx: &Ctx) -> Result<()> {
         has_result: state.results.contains_key("_"),
         has_update_result: state.results.contains_key(SELF),
         rollback_to: state.packages.get(SELF).and_then(|i| i.previous.clone()),
+        sdk_safe_mode: crate::mibsdk::safe_mode(layout),
     };
     let screens = screens(&model);
     let gem_unit = layout.unit_path(&layout.gem_dir());

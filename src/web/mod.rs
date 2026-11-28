@@ -301,8 +301,16 @@ pub fn run(layout: Layout) -> Result<()> {
         let (mut firewall, mut gem_redraw) = (None, None);
         // The GEM page is drawn with the addresses at start, then again whenever they change.
         let mut gem_dirty = true;
+        // ...and whenever the SDK enters or leaves safe mode (the runtime starts with the HMI,
+        // after the page was drawn), so its "Leave SDK safe mode" button is there when needed.
+        let mut safe_mode = crate::mibsdk::safe_mode(&a.layout);
         loop {
             if write_url_file(&a) {
+                gem_dirty = true;
+            }
+            let now = crate::mibsdk::safe_mode(&a.layout);
+            if now != safe_mode {
+                safe_mode = now;
                 gem_dirty = true;
             }
             if ensure_firewall(&a, &mut firewall) {

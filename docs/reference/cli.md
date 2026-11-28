@@ -181,7 +181,7 @@ The GEM buttons call:
 
 ```text
 mibpkg gem install|install-file|remove|rollback|restart|self-update|config-set|config-resolve|sdk
-mibpkg gem source-add|source-remove|web-settings|web-reset|web-restart|web-clear-pin
+mibpkg gem source-add|source-remove|web-settings|web-reset|web-restart|web-clear-pin|sdk-safe-mode-off
 ```
 
 These record `OK:` or `FAILED:` in the GEM screen. A busy lock shows `BUSY:` and changes nothing.

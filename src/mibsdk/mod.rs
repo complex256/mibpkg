@@ -89,6 +89,49 @@ pub fn sdk_running(layout: &Layout) -> bool {
     layout.p(LOG).exists() && !reboot_flag(layout).exists()
 }
 
+/// The SDK's safe mode, as GEM offers the way out of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SafeMode {
+    Off,
+    /// No plugin loads: the SAFE_MODE marker is set, or the runtime's latest start this boot logged
+    /// `safeMode=true` (the marker, or BootGuard after too many unhealthy boots).
+    On,
+    /// `sdk safe-mode off` ran since the runtime's latest start: plugins load from its next start.
+    Cleared,
+}
+
+/// RAM, like the log: the runtime's latest start line when safe mode was cleared.
+pub fn safe_mode_cleared_flag(layout: &Layout) -> PathBuf {
+    layout.run("sdk-safe-mode-cleared")
+}
+
+/// The runtime's latest `STATUS mibsdk runtime started ...` line this boot.
+pub fn last_runtime_start(layout: &Layout) -> Option<String> {
+    let b = fs::read(layout.p(LOG)).ok()?;
+    let text: String = b.iter().map(|&c| c as char).collect();
+    text.lines()
+        .map(|l| l.trim_end_matches('\r'))
+        .rfind(|l| ack::status(l, "mibsdk").is_some_and(|(s, r)| s == "runtime" && r.starts_with("started")))
+        .map(str::to_string)
+}
+
+/// Whether the SDK is in safe mode. Reads only the marker and what the runtime logged, never
+/// boot.state: how unhealthy boots are counted is BootGuard's business.
+pub fn safe_mode(layout: &Layout) -> SafeMode {
+    if layout.p(&format!("{BASE}/SAFE_MODE")).exists() {
+        return SafeMode::On;
+    }
+    let Some(start) = last_runtime_start(layout) else { return SafeMode::Off };
+    if !start.split_whitespace().any(|w| w == "safeMode=true") {
+        return SafeMode::Off;
+    }
+    if fs::read_to_string(safe_mode_cleared_flag(layout)).ok().as_deref() == Some(start.as_str()) {
+        SafeMode::Cleared
+    } else {
+        SafeMode::On
+    }
+}
+
 /// File operations `put` performs, so tests can stand in for a mount flipped read-only.
 pub trait FileOps {
     /// Create or truncate `p`, write `b`, set `mode`, fsync.

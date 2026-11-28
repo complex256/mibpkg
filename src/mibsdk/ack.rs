@@ -93,7 +93,7 @@ fn reload<'l>(line: &'l str, id: &str) -> Option<Option<&'l str>> {
 
 /// `(STATE, reason)` of a `STATUS <id> <STATE> <reason>` line for exactly `id` (the runtime
 /// writes `<uptime> STATUS <source> <msg>`; a line without the uptime is accepted too).
-fn status(line: &str, id: &str) -> Option<(String, String)> {
+pub(crate) fn status(line: &str, id: &str) -> Option<(String, String)> {
     let rest = line.strip_prefix("STATUS ").or_else(|| line.split_once(" STATUS ").filter(|(up, _)| !up.contains(' ')).map(|(_, r)| r))?;
     let (src, msg) = rest.split_once(' ')?;
     if src != id {

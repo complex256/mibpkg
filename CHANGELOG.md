@@ -3,6 +3,15 @@
 All notable changes to mibpkg. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semver.
 
+## Unreleased
+
+### Added
+
+- **Leave SDK safe mode from the car.** While the plugin SDK is in safe mode (the `SAFE_MODE` marker, or
+  BootGuard after too many unhealthy boots), **GEM → mibpkg** shows it and offers **Leave SDK safe mode**,
+  which does what `mibpkg sdk safe-mode off` does; no computer needed. The page then says plugins load
+  after the next reboot (or HMI restart), and the result row shows `OK:` or the error.
+
 ## 0.15.0 — 2026-11-18
 
 ### Changed

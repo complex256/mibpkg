@@ -21,6 +21,7 @@ Open **GEM → mibpkg**:
 |---|---|
 | **Remove PIN** | Clears the web PIN and restarts the web server |
 | **Reset web settings** | Deletes `web.toml`, restores defaults and restarts the web server |
+| **Leave SDK safe mode** | Shown while the plugin SDK is in safe mode (`SAFE_MODE`, or too many unhealthy boots): clears it like `mibpkg sdk safe-mode off`. Plugins load again after the next reboot (or HMI restart) |
 | **Remove mibpkg** | Uninstalls mibpkg, restoring stock files |
 
 ## Package-level recovery
