@@ -241,6 +241,7 @@ fn screens_include_a_remove_subscreen_with_both_levels() {
         has_result: false,
         has_update_result: false,
         rollback_to: None,
+        sdk_safe_mode: mibpkg::mibsdk::SafeMode::Off,
     };
     let screens = gem::screens(&model);
     // The main screen, plus a confirm sub-screen parented to it (navigate-in = the first step).
@@ -259,4 +260,49 @@ fn screens_include_a_remove_subscreen_with_both_levels() {
         actions.iter().any(|a| a == &vec!["uninstall-self".to_string(), "--purge".to_string()]),
         "no purge button"
     );
+}
+
+#[test]
+fn sdk_safe_mode_offers_a_way_out_only_while_it_is_on() {
+    use mibpkg::mibsdk::{self, SafeMode};
+    let f = common::fixture();
+    let log = f.layout.p(mibsdk::LOG);
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let marker = f.layout.p(&format!("{}/SAFE_MODE", mibsdk::BASE));
+    let off = |f: &common::Fixture| {
+        let p = page(f);
+        assert!(!p.contains("Leave SDK safe mode") && !p.contains("SAFE MODE"), "{p}");
+        assert!(!f.layout.gem_dir().join("sdk-safe-mode-off.sh").exists());
+    };
+    // No SDK runtime this boot, then a normal start: nothing to offer.
+    off(&f);
+    fs::write(&log, "100 STATUS mibsdk runtime started adapter=hqc safeMode=false\n").unwrap();
+    assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::Off);
+    off(&f);
+    // BootGuard tripped (the runtime logged safeMode=true): the entry appears, with its script.
+    fs::write(&log, "100 STATUS mibsdk runtime started adapter=hqc safeMode=false\r\n150 WARN mibsdk safeMode=true reason=unhealthy-boots n=3\n200 STATUS mibsdk runtime started adapter=hqc safeMode=true\r\n").unwrap();
+    assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::On);
+    let p = page(&f);
+    assert!(p.contains("mibsdk: SAFE MODE - no plugin loads") && p.contains("Leave SDK safe mode"), "{p}");
+    assert!(p.contains(&format!("{}/sdk-safe-mode-off.sh", f.layout.unit_path(&f.layout.gem_dir()))), "{p}");
+    assert!(f.layout.gem_dir().join("sdk-safe-mode-off.sh").is_file());
+    // Cleared since that start: the page says what happens next instead of offering it again.
+    fs::write(mibsdk::safe_mode_cleared_flag(&f.layout), "200 STATUS mibsdk runtime started adapter=hqc safeMode=true").unwrap();
+    assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::Cleared);
+    let p = page(&f);
+    assert!(p.contains("safe mode cleared - plugins load after the next reboot"), "{p}");
+    assert!(!p.contains("Leave SDK safe mode"), "{p}");
+    assert!(!f.layout.gem_dir().join("sdk-safe-mode-off.sh").exists(), "its script goes with the button");
+    // The marker forces safe mode on whatever the runtime logged (and whatever was cleared).
+    fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    fs::write(&marker, "").unwrap();
+    assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::On);
+    assert!(page(&f).contains("Leave SDK safe mode"));
+    fs::remove_file(&marker).unwrap();
+    // A later runtime start that is in safe mode again is not covered by the earlier clear.
+    fs::write(&log, "300 STATUS mibsdk runtime started adapter=hqc safeMode=true\n").unwrap();
+    assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::On);
+    // Another source's STATUS line is not the runtime's start.
+    fs::write(&log, "STATUS hello runtime started safeMode=true\n").unwrap();
+    assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::Off);
 }

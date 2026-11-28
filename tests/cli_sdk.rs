@@ -768,6 +768,48 @@ fn sdk_safe_mode_on_off() {
 }
 
 #[test]
+fn gem_leave_sdk_safe_mode_clears_it_like_the_cli_and_says_what_happens_next() {
+    let (f, dir) = (common::fixture(), tempfile::tempdir().unwrap());
+    let safe = p(&f, &format!("{}/SAFE_MODE", mibsdk::BASE));
+    // Without the SDK: FAILED with the reason, as GEM's result row shows it.
+    let r = ok(&f, &["gem", "sdk-safe-mode-off"]);
+    assert_eq!(r.out, format!("FAILED: {NO_SDK}\n"));
+    with_sdk(&f, dir.path());
+    // BootGuard put this boot's runtime in safe mode.
+    write(&p(&f, mibsdk::LOG), b"100 STATUS mibsdk runtime started adapter=hqc safeMode=true\n");
+    write(&boot_state(&f), b"unhealthyBoots=3\nlastShutdownClean=false\nwrapBoots=3\n");
+    write(&safe, b"");
+    let esd = f.layout.engdefs().join("mibpkg.esd");
+    ok(&f, &["gem", "web-restart"]); // any action redraws the page
+    assert!(read(&esd).contains("Leave SDK safe mode"));
+    let r = ok(&f, &["gem", "sdk-safe-mode-off"]);
+    assert_eq!(
+        r.out,
+        "OK: SDK safe mode cleared (SAFE_MODE removed, boot.state reset). Plugins load from the next HMI start: reboot the unit (or restart the HMI) now.\n"
+    );
+    // The same clear as `sdk safe-mode off`.
+    assert!(!safe.exists());
+    assert_eq!(read(&boot_state(&f)), "unhealthyBoots=0\nlastShutdownClean=true\nwrapBoots=0\n");
+    // The result row and the page say so; the button is gone until the runtime is in safe mode again.
+    let st = State::load(&f.layout).unwrap();
+    assert!(st.results["_"].starts_with("OK: SDK safe mode cleared"), "{:?}", st.results);
+    let page = read(&esd);
+    assert!(page.contains("safe mode cleared - plugins load after the next reboot") && !page.contains("Leave SDK safe mode"), "{page}");
+    assert_eq!(mibsdk::safe_mode(&f.layout), mibsdk::SafeMode::Cleared);
+}
+
+#[test]
+fn cli_safe_mode_off_also_takes_the_gem_entry_away() {
+    let (f, dir) = (common::fixture(), tempfile::tempdir().unwrap());
+    with_sdk(&f, dir.path());
+    write(&p(&f, mibsdk::LOG), b"100 STATUS mibsdk runtime started adapter=hqc safeMode=true\n");
+    assert_eq!(mibsdk::safe_mode(&f.layout), mibsdk::SafeMode::On);
+    ok(&f, &["sdk", "safe-mode", "off"]);
+    assert_eq!(mibsdk::safe_mode(&f.layout), mibsdk::SafeMode::Cleared);
+    assert!(!read(&f.layout.engdefs().join("mibpkg.esd")).contains("Leave SDK safe mode"));
+}
+
+#[test]
 fn sdk_boot_state_set_wrap() {
     // was: test_set_wrap_keeps_other_keys
     let (f, dir) = (common::fixture(), tempfile::tempdir().unwrap());

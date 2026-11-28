@@ -42,7 +42,7 @@ const USAGE: &str = "usage:
     (install, rescan and update-all take --config=keep|card to settle config conflicts)
     online-check | sntp [host:port] | web
     gem install-file <pkg> <id> <collection|-> | gem config-set <pkg> <n> <id>
-    gem source-add <source> | gem source-remove <source> | gem web-settings <id> | gem web-reset | gem web-restart
+    gem source-add <source> | gem source-remove <source> | gem web-settings <id> | gem web-reset | gem web-restart | gem sdk-safe-mode-off
     gem sdk grant <id> <perm,...>
     bootstrap | enable-gem | disable-gem | gem-patch <apply|status|revert> [--from DIR] | uninstall-self\n  mibpkg swdl-card <out-dir> --payload DIR [--seed DIR] --version V [--signed-header FILE] [--no-mib]\n  mibpkg gem-patch build --stock JAR --patched JAR [--out DIR]";
 
@@ -234,6 +234,9 @@ pub fn run(args: &[String]) -> Result<i32> {
                     [g, rest @ ..] if g == "grant" && rest.len() == 2 => need_sdk(&ctx).and_then(|()| sdk_action(&ctx, "grant", rest, purge)),
                     _ => Err(anyhow::anyhow!("gem sdk takes only: grant <id> <perm,...>")),
                 },
+                None if verb == "sdk-safe-mode-off" => {
+                    need_sdk(&ctx).and_then(|()| safe_mode_off(&ctx)).map(|()| GEM_SAFE_MODE_OFF.to_string())
+                }
                 None => action(&ctx, &verb, &args[1..], purge),
             };
             let text = match r {
@@ -792,6 +795,34 @@ fn remove_if_present(p: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Leave the SDK's safe mode (`sdk safe-mode off`, and GEM's "Leave SDK safe mode"): remove the
+/// SAFE_MODE marker and reset boot.state to BootGuard's reset content. The caller holds the action
+/// lock and checked the SDK.
+fn safe_mode_off(ctx: &Ctx) -> Result<()> {
+    use crate::mibsdk::{BASE, BOOT_STATE_RESET, PERSIST};
+    let l = &ctx.layout;
+    {
+        let _rw = ctx.mounts.rw("/mnt/app")?;
+        let marker = l.p(&format!("{BASE}/SAFE_MODE"));
+        crate::mibsdk::sdk_pkg::on_app(ctx, "cannot remove SAFE_MODE", &mut || remove_if_present(&marker))?;
+    }
+    // PERSIST is writable without a remount.
+    fs::create_dir_all(l.p(PERSIST)).with_context(|| format!("creating {PERSIST}"))?;
+    crate::mibsdk::put(ctx, &format!("{PERSIST}/boot.state"), BOOT_STATE_RESET.as_bytes(), 0o644)?;
+    // The running runtime stays in safe mode until it restarts: remember which start was cleared,
+    // so GEM says so instead of offering the button again.
+    if let Some(start) = crate::mibsdk::last_runtime_start(l) {
+        if let Err(e) = fsutil::atomic_write(&crate::mibsdk::safe_mode_cleared_flag(l), start.as_bytes()) {
+            crate::warn!("warning: noting the cleared safe mode for GEM: {e:#}");
+        }
+    }
+    Ok(())
+}
+
+/// GEM's "Leave SDK safe mode": the CLI's clear, worded for someone in the car.
+const GEM_SAFE_MODE_OFF: &str = "SDK safe mode cleared (SAFE_MODE removed, boot.state reset). \
+Plugins load from the next HMI start: reboot the unit (or restart the HMI) now.";
+
 /// The `sdk` verbs that change something; the caller holds the action lock and checked the SDK.
 fn sdk_action(ctx: &Ctx, verb: &str, rest: &[String], purge: bool) -> Result<String> {
     use crate::mibsdk::{plugin_pkg, BASE, BOOT_STATE_RESET, PERSIST};
@@ -849,14 +880,7 @@ fn sdk_action(ctx: &Ctx, verb: &str, rest: &[String], purge: bool) -> Result<Str
             Ok("safe mode marker set; it takes effect on the next HMI restart".into())
         }
         "safe-mode" => {
-            {
-                let _rw = ctx.mounts.rw("/mnt/app")?;
-                let marker = l.p(&format!("{BASE}/SAFE_MODE"));
-                crate::mibsdk::sdk_pkg::on_app(ctx, "cannot remove SAFE_MODE", &mut || remove_if_present(&marker))?;
-            }
-            // PERSIST is writable without a remount.
-            fs::create_dir_all(l.p(PERSIST)).with_context(|| format!("creating {PERSIST}"))?;
-            crate::mibsdk::put(ctx, &boot_state, BOOT_STATE_RESET.as_bytes(), 0o644)?;
+            safe_mode_off(ctx)?;
             Ok("safe mode off: SAFE_MODE removed and boot.state reset (unhealthyBoots=0, wrapBoots=0: plugins load and\n\
                 DSI services are wrapped again).\n\
                 It takes effect on the next HMI restart; recommended: restart the HMI (mibsdk-dev restart).\n\
