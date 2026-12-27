@@ -3,6 +3,17 @@
 All notable changes to mibpkg. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semver.
 
+## 0.16.1 — 2026-12-26
+
+### Fixed
+
+- **GEM → mibpkg now offers Leave SDK safe mode when the SDK's wrap-loop latch is set.** 0.16.0 showed the
+  entry only for safe mode (the `SAFE_MODE` marker, or a runtime start that logged `safeMode=true`). The latch
+  that turns hooking off after `wrapBoots` reaches 3 (`wrapping=off reason=wrap-boots`) is separate, so a unit
+  stuck in it had no entry. GEM now also reads `wrapBoots` from `boot.state` and, at 3 or more, shows "mibsdk:
+  boot guard tripped - hooking is off" with the same **Leave SDK safe mode** button, which resets `boot.state`
+  as before. The threshold is BootGuard's default, 3.
+
 ## 0.16.0 — 2026-12-26
 
 ### Added

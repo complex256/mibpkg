@@ -140,6 +140,10 @@ pub fn screens(m: &Model) -> Vec<Screen> {
             items.push(button("Leave SDK safe mode", &["sdk-safe-mode-off"]));
         }
         SafeMode::Cleared => items.push(text("mibsdk: safe mode cleared - plugins load after the next reboot (or HMI restart)")),
+        SafeMode::WrapLatched => {
+            items.push(text("mibsdk: boot guard tripped - hooking is off"));
+            items.push(button("Leave SDK safe mode", &["sdk-safe-mode-off"]));
+        }
         SafeMode::Off => {}
     }
     items.push(button("Update mibpkg (SD card or online)", &["self-update"]));

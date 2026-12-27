@@ -306,3 +306,34 @@ fn sdk_safe_mode_offers_a_way_out_only_while_it_is_on() {
     fs::write(&log, "STATUS hello runtime started safeMode=true\n").unwrap();
     assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::Off);
 }
+
+#[test]
+fn the_wrap_latch_also_offers_the_way_out() {
+    use mibpkg::mibsdk::{self, SafeMode};
+    let f = common::fixture();
+    let log = f.layout.p(mibsdk::LOG);
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let bs = f.layout.p(&format!("{}/boot.state", mibsdk::PERSIST));
+    fs::create_dir_all(bs.parent().unwrap()).unwrap();
+    // A normal start, no safe mode, but wrapBoots reached 3: hooking is off, and the entry is there.
+    fs::write(&log, "100 STATUS mibsdk runtime started adapter=hqc safeMode=false\n").unwrap();
+    fs::write(&bs, "unhealthyBoots=0\nlastShutdownClean=false\nwrapBoots=3\nignitionOn=true\n").unwrap();
+    assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::WrapLatched);
+    let p = page(&f);
+    assert!(p.contains("mibsdk: boot guard tripped - hooking is off") && p.contains("Leave SDK safe mode"), "{p}");
+    assert!(f.layout.gem_dir().join("sdk-safe-mode-off.sh").is_file());
+    // Below the threshold, a missing key, a missing file and CRLF line ends.
+    fs::write(&bs, "wrapBoots=2\n").unwrap();
+    assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::Off);
+    fs::write(&bs, "unhealthyBoots=0\n").unwrap();
+    assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::Off);
+    fs::write(&bs, "unhealthyBoots=0\r\nwrapBoots=3\r\n").unwrap();
+    assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::WrapLatched);
+    fs::remove_file(&bs).unwrap();
+    assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::Off);
+    assert!(!page(&f).contains("Leave SDK safe mode"));
+    // Safe mode itself still reads as safe mode when both are set.
+    fs::write(&bs, "wrapBoots=3\n").unwrap();
+    fs::write(&log, "200 STATUS mibsdk runtime started adapter=hqc safeMode=true\n").unwrap();
+    assert_eq!(mibsdk::safe_mode(&f.layout), SafeMode::On);
+}

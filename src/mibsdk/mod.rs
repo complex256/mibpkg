@@ -98,6 +98,20 @@ pub enum SafeMode {
     On,
     /// `sdk safe-mode off` ran since the runtime's latest start: plugins load from its next start.
     Cleared,
+    /// The SDK is not in safe mode, but BootGuard's wrap-loop latch is set (`wrapBoots` in boot.state has
+    /// reached the threshold): the configurator passes everything through, so hooking and the UI are off.
+    /// The same clear (`sdk safe-mode off`) resets it.
+    WrapLatched,
+}
+
+/// BootGuard's default threshold (`safeModeAfterUnhealthyBoots`), also the wrap-loop latch's.
+pub const WRAP_LATCH_THRESHOLD: u32 = 3;
+
+/// `wrapBoots` from boot.state; None if the file or the key is missing or malformed.
+pub fn wrap_boots(layout: &Layout) -> Option<u32> {
+    let b = fs::read(layout.p(&format!("{PERSIST}/boot.state"))).ok()?;
+    let text: String = b.iter().map(|&c| c as char).collect();
+    text.lines().find_map(|l| l.trim().strip_prefix("wrapBoots=")?.trim().parse().ok())
 }
 
 /// RAM, like the log: the runtime's latest start line when safe mode was cleared.
@@ -115,21 +129,27 @@ pub fn last_runtime_start(layout: &Layout) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Whether the SDK is in safe mode. Reads only the marker and what the runtime logged, never
-/// boot.state: how unhealthy boots are counted is BootGuard's business.
+/// Whether the SDK is in safe mode (the marker, or what the runtime logged), or its wrap-loop latch is set
+/// (`wrapBoots` in boot.state).
 pub fn safe_mode(layout: &Layout) -> SafeMode {
     if layout.p(&format!("{BASE}/SAFE_MODE")).exists() {
         return SafeMode::On;
     }
-    let Some(start) = last_runtime_start(layout) else { return SafeMode::Off };
-    if !start.split_whitespace().any(|w| w == "safeMode=true") {
-        return SafeMode::Off;
+    if let Some(start) = last_runtime_start(layout) {
+        if start.split_whitespace().any(|w| w == "safeMode=true") {
+            return if fs::read_to_string(safe_mode_cleared_flag(layout)).ok().as_deref() == Some(start.as_str()) {
+                SafeMode::Cleared
+            } else {
+                SafeMode::On
+            };
+        }
     }
-    if fs::read_to_string(safe_mode_cleared_flag(layout)).ok().as_deref() == Some(start.as_str()) {
-        SafeMode::Cleared
-    } else {
-        SafeMode::On
+    // Not in safe mode, but the wrap-loop latch keeps hooking off until the same reset. This reads one count
+    // from boot.state; how boots are counted stays BootGuard's business.
+    if wrap_boots(layout).is_some_and(|n| n >= WRAP_LATCH_THRESHOLD) {
+        return SafeMode::WrapLatched;
     }
+    SafeMode::Off
 }
 
 /// File operations `put` performs, so tests can stand in for a mount flipped read-only.
